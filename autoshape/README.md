@@ -55,6 +55,7 @@ The app sends a `POST` with the photo as form field `image` (JPEG, longest side 
 
 ## Good to know
 
+- "Take Photo" shows a live camera on https and localhost. On a plain http address, such as your computer's address opened on a phone, it opens the phone's camera app instead.
 - One car per photo. The corner frame on photos is a fixed aiming guide, not a detection.
 - There is no "no car" check. The model will name a body type for any picture.
 - Below 60% shows the low-confidence screen, and 80% or more counts as "High Match". Both are in `js/scans.js`.

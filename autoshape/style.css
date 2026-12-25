@@ -878,7 +878,19 @@ dialog::backdrop { background: rgb(9 9 11 / 0.8); }
 .type-choices label:has(:checked) { background: var(--track); border-color: var(--ink); }
 .type-choices label:has(:focus-visible) { outline: 2px solid var(--ink); outline-offset: 2px; }
 .type-choices input { position: absolute; opacity: 0; pointer-events: none; }
-#save-correction:disabled { opacity: 0.4; }
+#save-correction:disabled, #take-photo:disabled { opacity: 0.4; }
+
+.camera video { width: 100%; max-height: 60dvh; background: var(--viewport); border-radius: 16px; }
+.camera p {
+  display: grid;
+  place-items: center;
+  min-height: 200px;
+  padding: 24px;
+  background: var(--viewport);
+  border: 1px solid var(--hairline);
+  border-radius: 16px;
+  text-align: center;
+}
 
 /* Compare: full screen on phones, a drawer on the right on desktop */
 .drawer { inset: 0 0 0 auto; height: 100dvh; max-height: none; border-width: 0; border-radius: 0; }

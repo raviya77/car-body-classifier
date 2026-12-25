@@ -3,7 +3,7 @@
 const MAX_SIDE = 1600
 const LINK_TIMEOUT_MS = 15_000
 
-/** Decodes any image the browser can read, turns it upright and shrinks it to a JPEG. */
+/** Takes an image file, or a <video> to photograph. Turns it upright and shrinks it to a JPEG. */
 export async function readPhoto(file) {
   const bitmap = await createImageBitmap(file)
   const scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height))

@@ -87,7 +87,7 @@ async function scanFile(file, sampleId) {
   } catch {
     return showToast("We couldn't open that file. Use a JPG, PNG or WebP photo.")
   }
-  $('#link-dialog').close()
+  closeDialogs()
   scanPhoto(photo, sampleId)
 }
 
@@ -141,13 +141,64 @@ function hideToast() {
 
 const closeDialogs = () => $$('dialog[open]').forEach((dialog) => dialog.close())
 
+// ---------- Camera ----------
+
+let cameraStream
+
+async function openCamera() {
+  // Browsers only allow a live camera on https and localhost. Elsewhere, ask for the phone's camera app.
+  if (!navigator.mediaDevices) return $('#camera-input').click()
+
+  const dialog = $('#camera-dialog')
+  showCameraStatus('Starting the camera…')
+  dialog.showModal()
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } },
+    })
+    stopCamera()
+    cameraStream = stream
+    if (!dialog.open) return stopCamera() // closed while the browser was asking for permission
+    $('#camera-video').srcObject = stream
+    showCameraStatus()
+  } catch (error) {
+    console.warn('No camera', error)
+    showCameraStatus(error.name === 'NotAllowedError'
+      ? 'Camera access is blocked. Allow it in your browser settings, or choose a photo instead.'
+      : "We couldn't open a camera on this device. Choose a photo instead.")
+  }
+}
+
+/** Shows a message in place of the picture. Without a message, shows the picture. */
+function showCameraStatus(text = '') {
+  $('#camera-status').textContent = text
+  $('#camera-status').hidden = !text
+  $('#camera-video').hidden = !!text
+  $('#take-photo').disabled = true // until the picture arrives
+}
+
+function stopCamera() {
+  cameraStream?.getTracks().forEach((track) => track.stop())
+  cameraStream = null
+  $('#camera-video').srcObject = null
+}
+
+$('#camera-video').addEventListener('loadeddata', () => { $('#take-photo').disabled = false })
+$('#camera-dialog').addEventListener('close', stopCamera)
+
 // ---------- Actions ----------
 // A button with data-action="upload" runs actions.upload(button.dataset).
 
 const actions = {
-  camera: () => $('#camera-input').click(),
+  camera: openCamera,
+  takePhoto() {
+    // Freeze the picture, and don't take a second photo while this one is prepared.
+    $('#camera-video').pause()
+    $('#take-photo').disabled = true
+    scanFile($('#camera-video'))
+  },
   upload() {
-    $('#link-dialog').close()
+    closeDialogs()
     $('#upload-input').click()
   },
   openLink() {

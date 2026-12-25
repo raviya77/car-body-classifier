@@ -205,6 +205,23 @@
     </div>
   </dialog>
 
+  <dialog id="camera-dialog" aria-labelledby="camera-title">
+    <div class="dialog-box">
+      <header>
+        <h2 id="camera-title">Take a photo</h2>
+        <button class="icon-button" data-action="close" aria-label="Close"><svg class="icon"><use href="icons.svg#close"/></svg></button>
+      </header>
+      <div class="dialog-body camera">
+        <video id="camera-video" autoplay muted playsinline aria-label="Camera picture"></video>
+        <p id="camera-status" class="muted" role="status"></p>
+      </div>
+      <footer>
+        <button class="button" data-action="upload"><svg class="icon"><use href="icons.svg#gallery"/></svg>Choose a Photo</button>
+        <button class="button red" data-action="takePhoto" id="take-photo"><svg class="icon"><use href="icons.svg#camera"/></svg>Take Photo</button>
+      </footer>
+    </div>
+  </dialog>
+
   <dialog id="filter-dialog" aria-labelledby="filter-title">
     <div class="dialog-box">
       <header>
@@ -269,7 +286,7 @@
     </form>
   </dialog>
 
-  <!-- Hidden file pickers, opened by the photo buttons -->
+  <!-- Hidden file pickers. The first is the fallback for browsers without a live camera -->
   <input id="camera-input" class="photo-input" type="file" accept="image/jpeg,image/png,image/webp" capture="environment" aria-label="Take a photo" hidden>
   <input id="upload-input" class="photo-input" type="file" accept="image/jpeg,image/png,image/webp" aria-label="Upload a photo" hidden>
 
