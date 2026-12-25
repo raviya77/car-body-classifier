@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AutoShape</title>
+  <meta name="claude:search" content="AutoShape is a dark-themed web app that identifies a car's body type from a photo. Upload or take a photo, see the closest body types, compare them, browse a guide to seven body types and look back at past scans. This preview shows marked sample results.">
+  <meta name="description" content="Identify a car's body type from a photo.">
+  <meta name="theme-color" content="#09090B">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="js/app.js"></script>
+</head>
+
+<!--
+  How this page works:
+  - Every screen is a <section> inside <main>. js/app.js shows one at a time.
+  - A button with data-action="upload" runs actions.upload in js/app.js.
+  - Empty elements with an id are filled in by js/app.js, using the templates in js/views.js.
+-->
+<body>
+
+  <!-- Top bar -->
+  <header class="top-bar">
+    <div class="result-title phone-only">
+      <button class="icon-button plain" data-action="newScan" aria-label="Back to start"><svg class="icon"><use href="icons.svg#back"/></svg></button>
+      Result
+    </div>
+    <a class="logo" href="#identify">
+      <svg class="car small" style="width: 36px" aria-hidden="true"><use href="icons.svg#car-sedan"/></svg>
+      AutoShape <span class="red-dot"></span>
+    </a>
+    <nav class="top-nav desktop-only" aria-label="Primary">
+      <a href="#identify">Identify</a>
+      <a href="#guide">Body Guide</a>
+      <a href="#history">History</a>
+    </nav>
+    <div class="top-buttons desktop-only">
+      <button class="button" data-action="openLink">Paste URL</button>
+      <button class="button red" data-action="newScan">New Scan</button>
+    </div>
+  </header>
+
+  <main>
+    <!-- Start screen -->
+    <section id="start-screen" class="screen" hidden>
+      <div class="card start-phone phone-only">
+        <h1>Identify a car's body type</h1>
+        <p class="muted">Take or upload a clear side or three-quarter photo.</p>
+        <button class="button red big" data-action="camera"><svg class="icon"><use href="icons.svg#camera"/></svg>Take Photo</button>
+        <button class="button" data-action="upload"><svg class="icon"><use href="icons.svg#gallery"/></svg>Choose from Gallery</button>
+        <button class="button quiet" data-action="openLink"><svg class="icon"><use href="icons.svg#link"/></svg>Paste image link</button>
+      </div>
+
+      <div class="card start-desktop desktop-only link-box">
+        <span class="car-tile">
+          <svg class="icon"><use href="icons.svg#upload"/></svg>
+          <svg class="car" style="width: 56px"><use href="icons.svg#car-sedan"/></svg>
+        </span>
+        <div>
+          <h1>Drop a car photo to identify its body type</h1>
+          <p class="muted"><span class="mouse-only">Press <kbd class="paste-keys">Ctrl+V</kbd> to paste from clipboard · </span>Supports JPG, PNG, WebP</p>
+        </div>
+        <div class="start-row">
+          <form class="link-form link-pill">
+            <input name="link" type="url" aria-label="Image link" placeholder="Paste an image URL...">
+            <button class="button white" type="submit">Analyze</button>
+          </form>
+          <button class="button touch-only" data-action="camera"><svg class="icon"><use href="icons.svg#camera"/></svg>Take Photo</button>
+          <button class="button red upload-button" data-action="upload"><svg class="icon"><use href="icons.svg#upload"/></svg>Upload Photo</button>
+        </div>
+        <div class="link-error" role="alert" hidden>
+          <span class="red-dot"></span>
+          <span>We couldn't load that image. Some sites block this. Check the link or upload the photo instead.</span>
+          <button class="button white" data-action="upload">Upload photo</button>
+        </div>
+      </div>
+
+      <div class="samples">
+        <h2 class="label">Try a sample photo</h2>
+        <div class="sample-list">
+          <button data-action="sample" data-id="sedan" data-file="sedan.jpg"><img src="samples/sedan.jpg" alt="">Sedan</button>
+          <button data-action="sample" data-id="suv" data-file="suv.jpg"><img src="samples/suv.jpg" alt="">SUV</button>
+          <button data-action="sample" data-id="hatchback" data-file="hatchback.jpg"><img src="samples/hatchback.jpg" alt="">Hatchback</button>
+          <button data-action="sample" data-id="pickup" data-file="pickup.jpg"><img src="samples/pickup.jpg" alt="">Pickup</button>
+        </div>
+        <!-- Hidden once a model is connected -->
+        <div id="preview-note" class="preview-note muted">
+          <p><strong>Preview mode.</strong> The AI model isn't connected yet, so every result is a sample. Other screens to try:</p>
+          <button data-action="sample" data-id="low-confidence" data-file="low-confidence.jpg">Low confidence</button>
+          <button data-action="sample" data-id="scan-failed" data-file="sedan.jpg">Scan failed</button>
+        </div>
+      </div>
+
+      <div id="recent" class="recent phone-only">
+        <h2 class="label">Recent</h2>
+        <div id="recent-list" class="recent-list"></div>
+      </div>
+    </section>
+
+    <!-- Scanning, result and error screens. Filled in by js/views.js -->
+    <section id="view" class="screen" hidden></section>
+
+    <!-- Body guide -->
+    <section id="guide-screen" class="screen" hidden>
+      <div class="guide-head phone-only">
+        <div>
+          <h1>Body Guide</h1>
+          <p class="guide-count muted" aria-live="polite"></p>
+        </div>
+        <button class="button" data-action="openFilters"><svg class="icon"><use href="icons.svg#tune"/></svg><span id="filter-button-text">Filter</span></button>
+      </div>
+      <div class="card guide-filters desktop-only">
+        <div class="guide-filters-head">
+          <h1 class="label">Manual identifier · <span class="guide-count" aria-live="polite"></span></h1>
+          <button id="reset-filters" class="text-button" data-action="resetFilters">Reset Filters</button>
+        </div>
+        <div class="filters"></div>
+      </div>
+      <ul id="guide-list" class="card-grid"></ul>
+      <div id="guide-empty" class="card message">
+        <span class="label"><span class="red-dot"></span> No matches</span>
+        <h2>No body type fits all of these</h2>
+        <p class="muted">Try changing one filter, or start over.</p>
+        <button class="button white" data-action="resetFilters">Reset Filters</button>
+      </div>
+    </section>
+
+    <!-- History -->
+    <section id="history-screen" class="screen" hidden>
+      <div class="history-head">
+        <div class="history-title">
+          <div>
+            <h1>Scan History</h1>
+            <p id="history-count"></p>
+          </div>
+          <button class="icon-button phone-only history-tools" data-action="menu" aria-label="History options"><svg class="icon"><use href="icons.svg#more"/></svg></button>
+        </div>
+        <div class="history-tools">
+          <label class="search">
+            <svg class="icon"><use href="icons.svg#search"/></svg>
+            <input id="search" type="search" aria-label="Search scans by body type or date" placeholder="Search body type or date...">
+          </label>
+          <div class="segments" role="group" aria-label="Filter scans">
+            <button data-action="filter" data-key="history" data-value="any">All</button>
+            <button data-action="filter" data-key="history" data-value="high">High Match</button>
+            <button data-action="filter" data-key="history" data-value="corrected">Corrected</button>
+          </div>
+          <button class="button danger desktop-only" data-action="clearAll"><svg class="icon"><use href="icons.svg#delete"/></svg>Clear All</button>
+        </div>
+      </div>
+      <ul id="history-list" class="card-grid"></ul>
+      <div id="history-more" class="history-more">
+        <span id="history-showing" class="label"></span>
+        <button class="button" data-action="loadMore">Load more</button>
+      </div>
+      <div id="history-no-match" class="history-more">
+        <h2>No scans match</h2>
+        <button class="button" data-action="showAll">Show all scans</button>
+      </div>
+      <div id="history-empty" class="card message">
+        <span class="car-tile"><svg class="car" style="width: 66px"><use href="icons.svg#car-sedan"/></svg></span>
+        <h2>No scans yet</h2>
+        <p class="muted">Cars you identify will appear here.</p>
+        <button class="button red phone-only" data-action="newScan"><svg class="icon"><use href="icons.svg#camera"/></svg>Identify a Car</button>
+        <button class="button white desktop-only" data-action="newScan">Identify a car</button>
+      </div>
+    </section>
+  </main>
+
+  <!-- Recent scans along the bottom (desktop) -->
+  <footer id="filmstrip" class="filmstrip desktop-only" hidden>
+    <ul id="filmstrip-list" aria-label="Recent scans"></ul>
+    <div>
+      <a class="button quiet" href="#history">View all</a>
+      <button class="button quiet" data-action="clearAll">Clear</button>
+    </div>
+  </footer>
+
+  <!-- Tabs along the bottom (phone) -->
+  <nav class="bottom-nav phone-only" aria-label="Primary">
+    <a href="#identify"><svg class="icon"><use href="icons.svg#identify"/></svg>Identify</a>
+    <a href="#guide"><svg class="icon"><use href="icons.svg#guide"/></svg>Body Guide</a>
+    <a href="#history"><svg class="icon"><use href="icons.svg#history"/></svg>History</a>
+  </nav>
+
+  <!-- Dialogs -->
+  <dialog id="link-dialog" aria-labelledby="link-title">
+    <div class="dialog-box link-box">
+      <header>
+        <h2 id="link-title">Paste image link</h2>
+        <button class="icon-button" data-action="close" aria-label="Close"><svg class="icon"><use href="icons.svg#close"/></svg></button>
+      </header>
+      <form class="dialog-body link-form">
+        <input class="text-field" name="link" type="url" aria-label="Image link" placeholder="https://…" autofocus>
+        <p class="link-error" role="alert" hidden>
+          <span class="red-dot"></span>
+          <span>We couldn't load that image. Some sites block this. Check the link or choose a photo instead.</span>
+        </p>
+        <div class="link-buttons">
+          <button class="button white" type="submit">Analyze</button>
+          <button class="button" type="button" data-action="upload"><svg class="icon"><use href="icons.svg#gallery"/></svg>Choose a Photo</button>
+        </div>
+      </form>
+    </div>
+  </dialog>
+
+  <dialog id="camera-dialog" aria-labelledby="camera-title">
+    <div class="dialog-box">
+      <header>
+        <h2 id="camera-title">Take a photo</h2>
+        <button class="icon-button" data-action="close" aria-label="Close"><svg class="icon"><use href="icons.svg#close"/></svg></button>
+      </header>
+      <div class="dialog-body camera">
+        <video id="camera-video" autoplay muted playsinline aria-label="Camera picture"></video>
+        <p id="camera-status" class="muted" role="status"></p>
+      </div>
+      <footer>
+        <button class="button" data-action="upload"><svg class="icon"><use href="icons.svg#gallery"/></svg>Choose a Photo</button>
+        <button class="button red" data-action="takePhoto" id="take-photo"><svg class="icon"><use href="icons.svg#camera"/></svg>Take Photo</button>
+      </footer>
+    </div>
+  </dialog>
+
+  <dialog id="filter-dialog" aria-labelledby="filter-title">
+    <div class="dialog-box">
+      <header>
+        <h2 id="filter-title">Filter Body Types</h2>
+        <button class="icon-button" data-action="close" aria-label="Close"><svg class="icon"><use href="icons.svg#close"/></svg></button>
+      </header>
+      <div class="dialog-body filters"></div>
+      <footer class="filter-footer">
+        <button class="button" data-action="resetFilters">Reset</button>
+        <button class="button white" data-action="close" id="show-matches">Show all</button>
+      </footer>
+    </div>
+  </dialog>
+
+  <dialog id="menu-dialog" aria-labelledby="menu-title">
+    <div class="dialog-box">
+      <header>
+        <h2 id="menu-title"></h2>
+        <button class="icon-button" data-action="close" aria-label="Close"><svg class="icon"><use href="icons.svg#close"/></svg></button>
+      </header>
+      <div id="menu-body" class="dialog-body menu"></div>
+    </div>
+  </dialog>
+
+  <dialog id="compare-dialog" class="drawer" aria-labelledby="compare-title">
+    <div class="dialog-box">
+      <header>
+        <div>
+          <span class="label">Side-by-side check</span>
+          <h2 id="compare-title"></h2>
+        </div>
+        <button class="icon-button" data-action="close" aria-label="Close"><svg class="icon"><use href="icons.svg#close"/></svg></button>
+      </header>
+      <div id="compare-body" class="dialog-body"></div>
+      <footer>
+        <button class="button" data-action="close">Back to Results</button>
+        <button class="button white" data-action="selectOther" id="select-other"></button>
+      </footer>
+    </div>
+  </dialog>
+
+  <dialog id="correct-dialog" aria-labelledby="correct-title">
+    <form id="correct-form" class="dialog-box">
+      <header>
+        <div>
+          <h2 id="correct-title">Select the correct body type</h2>
+          <p id="correct-detected" class="muted"></p>
+        </div>
+        <button class="icon-button" type="button" data-action="close" aria-label="Close"><svg class="icon"><use href="icons.svg#close"/></svg></button>
+      </header>
+      <div class="dialog-body">
+        <div id="correct-types" class="type-choices" role="radiogroup" aria-label="Body type"></div>
+        <label class="note-field">
+          <span class="label">Note (optional)</span>
+          <input class="text-field" name="note" type="text" maxlength="200" placeholder="e.g., lowered roof, roof box...">
+        </label>
+      </div>
+      <footer>
+        <button class="button" type="button" data-action="close">Cancel</button>
+        <button class="button red" type="submit" id="save-correction">Save Correction</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <!-- Hidden file pickers. The first is the fallback for browsers without a live camera -->
+  <input id="camera-input" class="photo-input" type="file" accept="image/jpeg,image/png,image/webp" capture="environment" aria-label="Take a photo" hidden>
+  <input id="upload-input" class="photo-input" type="file" accept="image/jpeg,image/png,image/webp" aria-label="Upload a photo" hidden>
+
+  <div id="drop-overlay" class="drop-overlay" hidden><p>Drop to scan</p></div>
+
+  <div class="toast-area" role="status">
+    <div id="toast" class="toast" hidden>
+      <span id="toast-text"></span>
+      <button id="toast-button" class="button white" data-action="toast"></button>
+    </div>
+  </div>
+</body>
+</html>
