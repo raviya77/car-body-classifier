@@ -3,7 +3,7 @@
 import { BODY_TYPES } from './data.js'
 
 /** Address of the model server. While it is empty, the app shows marked sample results. */
-const MODEL_URL = ''
+const MODEL_URL = 'http://127.0.0.1:8000/predict'
 
 const TIMEOUT_MS = 30_000
 
