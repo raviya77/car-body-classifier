@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { describe, it } from 'node:test'
 import { parseReply } from '../js/classifier.js'
 import { dayLabel, filterBodyTypes } from '../js/data.js'
@@ -65,5 +66,20 @@ describe('history', () => {
     assert.equal(isUncertain(scan({ matches })), true)
     assert.equal(isUncertain(scan({ matches: [{ type: 'suv' }] })), false)
     assert.equal(isUncertain(scan({ matches, correction: { type: 'van', note: '' } })), false)
+  })
+})
+
+describe('installed app', () => {
+  const root = new URL('../', import.meta.url)
+  const listed = readFileSync(new URL('sw.js', root), 'utf8').match(/const FILES = \[(.*?)\]/s)[1]
+    .match(/'(.*?)'/g).map((file) => file.slice(1, -1))
+
+  it('saves every file it needs for offline use', () => {
+    const needed = ['js', 'fonts', 'samples', 'app-icons'].flatMap((folder) =>
+      readdirSync(new URL(folder, root)).filter((file) => !file.endsWith('.txt')).map((file) => `${folder}/${file}`))
+    assert.deepEqual(needed.filter((file) => !listed.includes(file)), [])
+  })
+  it('only lists files that exist, because one missing file turns offline use off', () => {
+    assert.deepEqual(listed.filter((file) => !existsSync(new URL(file, root))), [])
   })
 })
