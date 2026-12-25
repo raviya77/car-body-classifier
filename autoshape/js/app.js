@@ -3,6 +3,7 @@
 
 import { classify, isSample } from './classifier.js'
 import { BODY_TYPES, filterBodyTypes, plural } from './data.js'
+import { install } from './install.js'
 import { fetchPhoto, readPhoto, releasePhotoUrl } from './photo.js'
 import { loadScans, newestFirst, removeScan, searchScans, storeScan, typeOf } from './scans.js'
 import * as views from './views.js'
@@ -229,6 +230,11 @@ const actions = {
     running?.abort()
     state.attempt = null
     goTo('identify')
+  },
+
+  install() {
+    const steps = install()
+    if (steps) showToast(steps)
   },
 
   // Result screen

@@ -17,6 +17,9 @@ Plain HTML, CSS and JavaScript. There is no framework and no build step.
 | `js/scans.js` | Saved scans and history search |
 | `js/photo.js` | Reading and shrinking photos |
 | `icons.svg` | Icons and car drawings |
+| `manifest.webmanifest`, `app-icons/` | Name, colors and icons of the installed app |
+| `js/install.js` | The Install App button |
+| `sw.js` | Keeps a copy of the app on the device, so it opens offline |
 
 ## Run it
 
@@ -26,6 +29,17 @@ Opening `index.html` by double-click doesn't work, because browsers block JavaSc
     npm test
 
 The first `npm start` downloads the `serve` tool. Any other static server works too, such as `python -m http.server` or the VS Code Live Server extension. To publish the app, upload this folder to any static web host.
+
+## Install it as an app
+
+AutoShape can be installed from the browser, without an app store. It then has its own icon, opens without the address bar and starts without a connection.
+
+- **It must be on https** (localhost also works). On a plain http address, such as your computer's address opened on a phone, there is no Install App button and nothing works offline.
+- **Android, Chrome and Edge:** press Install App on the start screen.
+- **iPhone and iPad:** open the Share menu, then tap "Add to Home Screen". The Install App button shows this too.
+- The button is hidden when the app is already installed or the browser can't install apps.
+- To update the app, publish the new files. Installed copies pick them up the next time they are opened with a connection.
+- If you add a file the app needs, also add it to `FILES` in `sw.js`. `npm test` tells you if you forgot one.
 
 ## Connect the model
 
@@ -61,4 +75,6 @@ The app sends a `POST` with the photo as form field `image` (JPEG, longest side 
 - Below 60% shows the low-confidence screen, and 80% or more counts as "High Match". Both are in `js/scans.js`.
 - "Typical for this type" and the comparison table are general facts from `js/data.js`, not read from the photo.
 - Scans, photos and corrections stay in the visitor's browser. Corrections are not sent anywhere yet.
+- Offline, the app opens and shows the guide and past scans. A new scan needs a connection once `MODEL_URL` is set.
+- On an iPhone, the installed app keeps its own history, separate from Safari.
 - Image links only work for sites that let other pages read their images. Loading any link needs a small server.
