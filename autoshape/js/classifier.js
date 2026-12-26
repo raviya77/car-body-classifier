@@ -83,9 +83,10 @@ async function findCarCrop(bitmap) {
     (p) => p.score >= MIN_DET_SCORE && VEHICLE_CLASSES.has(p.class)
   )
 
-  if (!vehicles.length) {
-    return { x: 0, y: 0, width: bitmap.width, height: bitmap.height }
-  }
+if (!vehicles.length) {
+  throw new Error('No car detected in this photo. Please upload a clear photo of a vehicle.')
+}
+
 
   const best = vehicles.reduce((largest, curr) => {
     const currArea = curr.bbox[2] * curr.bbox[3]
