@@ -8,10 +8,12 @@ from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from PIL import Image, ImageOps
 from torchvision import models, transforms
+from torchvision.models import detection
+from torchvision.transforms.functional import to_tensor
 
 # --- Configuration ---
 BASE_DIR = Path(__file__).resolve().parent
-MODEL_PATH = BASE_DIR / "ai_model_trained" / "best_car_model_finetuned.pth"
+MODEL_PATH = BASE_DIR / "ai_model_trained" / "best_car_model_finetuned_fixed.pth"
 CLASSES_PATH = BASE_DIR / "classes.json"
 CONFIDENCE_THRESHOLD = 0.4
 
@@ -42,6 +44,34 @@ model.classifier[-1] = nn.Linear(in_features, len(CLASS_NAMES))
 model.load_state_dict(torch.load(MODEL_PATH, map_location=device))
 model.to(device)
 model.eval()
+
+# --- Load Car Detector (used to crop before classifying) ---
+det_weights = detection.FasterRCNN_MobileNet_V3_Large_FPN_Weights.DEFAULT
+detector = detection.fasterrcnn_mobilenet_v3_large_fpn(weights=det_weights)
+detector.to(device).eval()
+CATEGORIES = det_weights.meta["categories"]
+
+
+def crop_to_car(img, min_score=0.5, margin=0.05):
+    """Crop to the largest detected vehicle. Returns the original image if none is found."""
+    with torch.no_grad():
+        result = detector([to_tensor(img).to(device)])[0]
+
+    boxes = [
+        box.tolist()
+        for box, label, score in zip(result["boxes"], result["labels"], result["scores"])
+        if score >= min_score and CATEGORIES[label] in ("car", "truck", "bus")
+    ]
+    if not boxes:
+        return img
+
+    x1, y1, x2, y2 = max(boxes, key=lambda b: (b[2] - b[0]) * (b[3] - b[1]))
+    mx, my = (x2 - x1) * margin, (y2 - y1) * margin
+    return img.crop((
+        int(max(0, x1 - mx)), int(max(0, y1 - my)),
+        int(min(img.width, x2 + mx)), int(min(img.height, y2 + my)),
+    ))
+
 
 # Matches val_transform from data_preprocessing.py
 val_transform = transforms.Compose([
@@ -79,6 +109,7 @@ async def predict_car(image: UploadFile = File(...)):
     except Exception:
         raise HTTPException(status_code=400, detail="Could not read the uploaded image.")
 
+    img = crop_to_car(img)
     input_tensor = val_transform(img).unsqueeze(0).to(device)
 
     with torch.no_grad():
