@@ -209,8 +209,8 @@ kbd {
 }
 .segments button:hover { color: var(--ink); }
 .segments button[aria-pressed='true'] { background: var(--ink); color: var(--canvas); }
-.segments button:first-child { border-radius: 99px 6px 6px 99px; }
-.segments button:last-child { border-radius: 6px 99px 99px 6px; }
+.segments button:first-child { border-radius: 99px 40px 40px 99px; }
+.segments button:last-child { border-radius: 40px 99px 99px 40px; }
 
 @media (min-width: 768px) {
   .label, .tag { font-size: 13px; }
@@ -257,8 +257,8 @@ kbd {
   font-weight: 500;
 }
 .top-nav a:hover { color: var(--ink); }
-.top-nav a:first-child { border-radius: 99px 20px 20px 99px; }
-.top-nav a:last-child { border-radius: 20px 99px 99px 20px; }
+.top-nav a:first-child { border-radius: 99px 40px 40px 99px; }
+.top-nav a:last-child { border-radius: 40px 99px 99px 40px; }
 .top-buttons { display: flex; justify-content: flex-end; gap: 8px; }
 [data-page='identify'] .top-buttons [data-action='newScan'] {display: none;}
 body:not([data-page='identify']) .top-buttons .install-button { display: none; }

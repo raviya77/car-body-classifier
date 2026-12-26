@@ -4,6 +4,7 @@ import { describe, it } from 'node:test'
 import { parseReply } from '../js/classifier.js'
 import { dayLabel, filterBodyTypes } from '../js/data.js'
 import { isUncertain, searchScans } from '../js/scans.js'
+import { resultView } from '../js/views.js'
 
 const now = new Date(2026, 11, 24, 12)
 const scan = (over) => ({ id: 'a', createdAt: now.getTime(), matches: [{ type: 'suv', confidence: 0.74 }], isSample: false, ...over })
@@ -66,6 +67,18 @@ describe('history', () => {
     assert.equal(isUncertain(scan({ matches })), true)
     assert.equal(isUncertain(scan({ matches: [{ type: 'suv' }] })), false)
     assert.equal(isUncertain(scan({ matches, correction: { type: 'van', note: '' } })), false)
+  })
+})
+
+describe('result frame', () => {
+  const photo = { blob: new Blob(), width: 200, height: 100 }
+  const frameHtml = (box) => resultView(scan({ photo, ...(box && { box }) }), { frame: true, zoomed: false })
+
+  it('fits the detected vehicle instead of the whole photo', () => {
+    assert.match(frameHtml({ x: 0.1, y: 0.2, width: 0.5, height: 0.4 }), /class="aiming-frame[^"]*" style="inset: 20% 40% 40% 10%"/)
+  })
+  it('falls back to the default inset when there is no vehicle box', () => {
+    assert.doesNotMatch(frameHtml(null), /style="inset:/)
   })
 })
 

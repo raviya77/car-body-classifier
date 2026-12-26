@@ -28,9 +28,21 @@ const badge = (label, content) => `
     <span class="label">${label}</span>
   </div>`
 
-/** A fixed guide for lining up the car. It does not show where the model found one. */
-const aimingFrame = (label = '', dashed = false) => `
-  <div class="aiming-frame ${dashed ? 'dashed' : ''}">
+/**
+ * Corner frame for the photo. With a detected vehicle box (fractions of the photo)
+ * it fits those bounds; without one it falls back to a fixed inset aiming guide.
+ */
+const frameInset = (box) => {
+  if (!box) return ''
+  const left = Math.max(0, box.x) * 100
+  const top = Math.max(0, box.y) * 100
+  const right = Math.max(0, 1 - box.x - box.width) * 100
+  const bottom = Math.max(0, 1 - box.y - box.height) * 100
+  return ` style="inset: ${top}% ${right}% ${bottom}% ${left}%"`
+}
+
+const aimingFrame = (label = '', dashed = false, box = null) => `
+  <div class="aiming-frame ${dashed ? 'dashed' : ''}"${frameInset(box)}>
     <i></i><i></i><i></i><i></i>
     ${label && `<span>${label}</span>`}
   </div>`
@@ -98,7 +110,7 @@ export function resultView(scan, stage) {
       <button class="button quiet back desktop-only" data-action="newScan">${icon('back')}Back</button>
 
       <section class="stage ${stage.zoomed ? 'zoomed' : ''}" aria-label="Photo">
-        ${stagePhoto(scan.photo, 'The photo you scanned', stage.frame ? aimingFrame(frameLabel, uncertain) : '')}
+        ${stagePhoto(scan.photo, 'The photo you scanned', stage.frame ? aimingFrame(frameLabel, uncertain, scan.box) : '')}
         <div class="toolbar wide-only" role="toolbar" aria-label="Photo tools">
           <button data-action="toggleFrame" aria-pressed="${stage.frame}">Frame</button>
           <button data-action="paste">Paste <kbd>${PASTE_KEYS}</kbd></button>

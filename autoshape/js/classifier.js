@@ -21,7 +21,10 @@ const STD = [0.229, 0.224, 0.225]
 // Matches crop_to_car() in app.py
 const VEHICLE_CLASSES = new Set(['car', 'truck', 'bus'])
 const MIN_DET_SCORE = 0.5
+/** Extra space around the detected vehicle used as input to the classifier. */
 const CROP_MARGIN = 0.05
+/** Extra space around the detected vehicle for the on-photo corner frame. */
+const FRAME_PADDING = 0.05
 
 /** True when results are made up. False now that we run the local ONNX model. */
 export const isSample = false
@@ -74,7 +77,25 @@ async function getDetector() {
   return detectorPromise
 }
 
-/** Crops to the largest detected car/truck/bus. Returns the full image bounds if none is found. */
+/** Converts a pixel bbox plus padding into bounds that stay inside the image (0 to 1). */
+function paddedBox([bx, by, bw, bh], padding, width, height) {
+  const x1 = Math.max(0, bx - bw * padding)
+  const y1 = Math.max(0, by - bh * padding)
+  const x2 = Math.min(width, bx + bw + bw * padding)
+  const y2 = Math.min(height, by + bh + bh * padding)
+  return {
+    x: x1 / width,
+    y: y1 / height,
+    width: Math.max(1, x2 - x1) / width,
+    height: Math.max(1, y2 - y1) / height,
+  }
+}
+
+/**
+ * Crops to the largest detected car/truck/bus.
+ * Returns { crop, box }: crop is in image pixels and falls back to the full image,
+ * while box is the padded frame bounds as fractions of the image (null when none is found).
+ */
 async function findCarCrop(bitmap) {
   const detector = await getDetector()
   const predictions = await detector.detect(bitmap)
@@ -84,7 +105,10 @@ async function findCarCrop(bitmap) {
   )
 
   if (!vehicles.length) {
-    return { x: 0, y: 0, width: bitmap.width, height: bitmap.height }
+    return {
+      crop: { x: 0, y: 0, width: bitmap.width, height: bitmap.height },
+      box: null,
+    }
   }
 
   const best = vehicles.reduce((largest, curr) => {
@@ -102,7 +126,9 @@ async function findCarCrop(bitmap) {
   const x2 = Math.min(bitmap.width, Math.floor(bx + bw + mx))
   const y2 = Math.min(bitmap.height, Math.floor(by + bh + my))
 
-  return { x: x1, y: y1, width: Math.max(1, x2 - x1), height: Math.max(1, y2 - y1) }
+  const crop = { x: x1, y: y1, width: Math.max(1, x2 - x1), height: Math.max(1, y2 - y1) }
+  const box = paddedBox(best.bbox, FRAME_PADDING, bitmap.width, bitmap.height)
+  return { crop, box }
 }
 
 /** Converts the cropped vehicle region into a normalized [1, 3, 224, 224] Float32Array (CHW). */
@@ -142,7 +168,9 @@ function softmax(logits) {
 }
 
 /**
- * Returns [{ type: 'suv', confidence: 0.74 }, ...], most likely first.
+ * Returns { matches, box }:
+ * matches is [{ type: 'suv', confidence: 0.74 }, ...], most likely first.
+ * box is the padded frame bounds as fractions of the photo, or null if no vehicle was found.
  */
 export async function classify(photo, signal) {
   signal?.throwIfAborted()
@@ -152,7 +180,7 @@ export async function classify(photo, signal) {
     const [session] = await Promise.all([getSession(), getDetector()])
     signal?.throwIfAborted()
 
-    const crop = await findCarCrop(bitmap)
+    const { crop, box } = await findCarCrop(bitmap)
     signal?.throwIfAborted()
 
     const tensorData = preprocessCrop(bitmap, crop)
@@ -165,7 +193,7 @@ export async function classify(photo, signal) {
 
     const probs = softmax(outputs[outputName].data)
     const matches = CLASSES.map((type, idx) => ({ type, confidence: probs[idx] }))
-    return parseReply({ matches })
+    return { matches: parseReply({ matches }), box }
   } finally {
     bitmap.close?.()
   }
