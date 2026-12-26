@@ -93,8 +93,8 @@ function paddedBox([bx, by, bw, bh], padding, width, height) {
 
 /**
  * Crops to the largest detected car/truck/bus.
- * Returns { crop, box }: crop is in image pixels and falls back to the full image,
- * while box is the padded frame bounds as fractions of the image (null when none is found).
+ * Returns { crop, box }: crop is in image pixels and box is the padded frame
+ * bounds as fractions of the image. Throws when no vehicle is found.
  */
 async function findCarCrop(bitmap) {
   const detector = await getDetector()
@@ -105,10 +105,7 @@ async function findCarCrop(bitmap) {
   )
 
   if (!vehicles.length) {
-    return {
-      crop: { x: 0, y: 0, width: bitmap.width, height: bitmap.height },
-      box: null,
-    }
+    throw new Error('No car detected in this photo. Please upload a clear photo of a vehicle.')
   }
 
   const best = vehicles.reduce((largest, curr) => {
@@ -170,7 +167,8 @@ function softmax(logits) {
 /**
  * Returns { matches, box }:
  * matches is [{ type: 'suv', confidence: 0.74 }, ...], most likely first.
- * box is the padded frame bounds as fractions of the photo, or null if no vehicle was found.
+ * box is the padded frame bounds as fractions of the photo.
+ * Throws when no vehicle is detected.
  */
 export async function classify(photo, signal) {
   signal?.throwIfAborted()

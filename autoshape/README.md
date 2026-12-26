@@ -70,7 +70,7 @@ The app sends a `POST` with the photo as form field `image` (JPEG, longest side 
 ## Good to know
 
 - "Take Photo" shows a live camera on https and localhost. On a plain http address, such as your computer's address opened on a phone, it opens the phone's camera app instead.
-- One car per photo. On a result, the corner frame fits the detected vehicle; if none is found, or on older scans without a box, it falls back to a fixed inset guide. During scanning it is only an aiming guide. Frame padding is `FRAME_PADDING` and classifier crop padding is `CROP_MARGIN`, both near the top of `js/classifier.js`.
+- One car per photo. On a result, the corner frame fits the detected vehicle; older scans without a box fall back to a fixed inset guide, and a photo with no detected vehicle fails with "No car detected". During scanning the frame is only an aiming guide. Frame padding is `FRAME_PADDING` and classifier crop padding is `CROP_MARGIN`, both near the top of `js/classifier.js`.
 - There is no "no car" check. The model will name a body type for any picture.
 - Below 60% shows the low-confidence screen, and 80% or more counts as "High Match". Both are in `js/scans.js`.
 - "Typical for this type" and the comparison table are general facts from `js/data.js`, not read from the photo.
