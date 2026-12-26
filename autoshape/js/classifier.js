@@ -1,33 +1,174 @@
-// Turns a photo into body type matches. This is the only file to change to connect a model.
+// Turns a photo into body type matches using COCO-SSD (crop) + ONNX Runtime Web (classify).
+// This is the only file to change to connect a model.
 
 import { BODY_TYPES } from './data.js'
 
-/** Address of the model server. While it is empty, the app shows marked sample results. */
-const MODEL_URL = 'http://127.0.0.1:8000/predict'
+/** Path to the ONNX model file relative to autoshape/index.html. */
+const MODEL_PATH = './car_model.onnx'
 
-const TIMEOUT_MS = 30_000
+/** CDN scripts loaded on demand. */
+const ORT_CDN = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/ort.min.js'
+const TF_CDN = 'https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js'
+const COCO_SSD_CDN = 'https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js'
 
-/** True when results are made up. The app then marks every result as a sample. */
-export const isSample = !MODEL_URL
+/** Must match the exact index order in classes.json. */
+const CLASSES = ['convertible', 'coupe', 'hatchback', 'pickup', 'suv', 'sedan', 'van']
+
+const INPUT_SIZE = 224
+const MEAN = [0.485, 0.456, 0.406]
+const STD = [0.229, 0.224, 0.225]
+
+// Matches crop_to_car() in app.py
+const VEHICLE_CLASSES = new Set(['car', 'truck', 'bus'])
+const MIN_DET_SCORE = 0.5
+const CROP_MARGIN = 0.05
+
+/** True when results are made up. False now that we run the local ONNX model. */
+export const isSample = false
+
+let sessionPromise = null
+let detectorPromise = null
+
+function loadScript(src) {
+  return new Promise((resolve, reject) => {
+    const existing = document.querySelector(`script[src="${src}"]`)
+    if (existing) {
+      if (existing.dataset.loaded === 'true') return resolve()
+      existing.addEventListener('load', resolve, { once: true })
+      existing.addEventListener('error', () => reject(new Error(`Failed to load ${src}`)), { once: true })
+      return
+    }
+    const script = document.createElement('script')
+    script.src = src
+    script.onload = () => {
+      script.dataset.loaded = 'true'
+      resolve()
+    }
+    script.onerror = () => reject(new Error(`Failed to load ${src}`))
+    document.head.appendChild(script)
+  })
+}
+
+/** Lazily loads onnxruntime-web and creates the ONNX session once. */
+async function getSession() {
+  if (!sessionPromise) {
+    sessionPromise = (async () => {
+      if (!window.ort) await loadScript(ORT_CDN)
+      return window.ort.InferenceSession.create(MODEL_PATH, {
+        executionProviders: ['wasm'],
+      })
+    })()
+  }
+  return sessionPromise
+}
+
+/** Lazily loads TensorFlow.js + COCO-SSD once for vehicle detection/cropping. */
+async function getDetector() {
+  if (!detectorPromise) {
+    detectorPromise = (async () => {
+      if (!window.tf) await loadScript(TF_CDN)
+      if (!window.cocoSsd) await loadScript(COCO_SSD_CDN)
+      return window.cocoSsd.load()
+    })()
+  }
+  return detectorPromise
+}
+
+/** Crops to the largest detected car/truck/bus. Returns the full image bounds if none is found. */
+async function findCarCrop(bitmap) {
+  const detector = await getDetector()
+  const predictions = await detector.detect(bitmap)
+
+  const vehicles = predictions.filter(
+    (p) => p.score >= MIN_DET_SCORE && VEHICLE_CLASSES.has(p.class)
+  )
+
+  if (!vehicles.length) {
+    return { x: 0, y: 0, width: bitmap.width, height: bitmap.height }
+  }
+
+  const best = vehicles.reduce((largest, curr) => {
+    const currArea = curr.bbox[2] * curr.bbox[3]
+    const bestArea = largest.bbox[2] * largest.bbox[3]
+    return currArea > bestArea ? curr : largest
+  })
+
+  const [bx, by, bw, bh] = best.bbox
+  const mx = bw * CROP_MARGIN
+  const my = bh * CROP_MARGIN
+
+  const x1 = Math.max(0, Math.floor(bx - mx))
+  const y1 = Math.max(0, Math.floor(by - my))
+  const x2 = Math.min(bitmap.width, Math.floor(bx + bw + mx))
+  const y2 = Math.min(bitmap.height, Math.floor(by + bh + my))
+
+  return { x: x1, y: y1, width: Math.max(1, x2 - x1), height: Math.max(1, y2 - y1) }
+}
+
+/** Converts the cropped vehicle region into a normalized [1, 3, 224, 224] Float32Array (CHW). */
+function preprocessCrop(bitmap, crop) {
+  const canvas = document.createElement('canvas')
+  canvas.width = INPUT_SIZE
+  canvas.height = INPUT_SIZE
+  const ctx = canvas.getContext('2d')
+
+  ctx.drawImage(
+    bitmap,
+    crop.x, crop.y, crop.width, crop.height,
+    0, 0, INPUT_SIZE, INPUT_SIZE
+  )
+
+  const { data } = ctx.getImageData(0, 0, INPUT_SIZE, INPUT_SIZE)
+  const plane = INPUT_SIZE * INPUT_SIZE
+  const tensorData = new Float32Array(3 * plane)
+
+  for (let i = 0; i < plane; i++) {
+    const r = data[i * 4] / 255
+    const g = data[i * 4 + 1] / 255
+    const b = data[i * 4 + 2] / 255
+    tensorData[i] = (r - MEAN[0]) / STD[0]
+    tensorData[plane + i] = (g - MEAN[1]) / STD[1]
+    tensorData[2 * plane + i] = (b - MEAN[2]) / STD[2]
+  }
+  return tensorData
+}
+
+/** Numerically stable softmax over logits. */
+function softmax(logits) {
+  const max = Math.max(...logits)
+  const exps = Array.from(logits, (v) => Math.exp(v - max))
+  const sum = exps.reduce((a, b) => a + b, 0)
+  return exps.map((v) => v / sum)
+}
 
 /**
  * Returns [{ type: 'suv', confidence: 0.74 }, ...], most likely first.
- * sampleId is set when the person picked a built-in sample photo.
  */
-export const classify = (photo, signal, sampleId) =>
-  isSample ? sampleMatches(signal, sampleId) : askServer(photo, signal)
+export async function classify(photo, signal) {
+  signal?.throwIfAborted()
 
-/** The request and reply are described in README.md. */
-async function askServer(photo, signal) {
-  const body = new FormData()
-  body.append('image', photo, 'photo.jpg')
-  const response = await fetch(MODEL_URL, {
-    method: 'POST',
-    body,
-    signal: AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT_MS)]),
-  })
-  if (!response.ok) throw new Error(`Model server answered ${response.status}`)
-  return parseReply(await response.json())
+  const bitmap = await createImageBitmap(photo)
+  try {
+    const [session] = await Promise.all([getSession(), getDetector()])
+    signal?.throwIfAborted()
+
+    const crop = await findCarCrop(bitmap)
+    signal?.throwIfAborted()
+
+    const tensorData = preprocessCrop(bitmap, crop)
+    const inputName = session.inputNames[0]
+    const outputName = session.outputNames[0]
+    const inputTensor = new window.ort.Tensor('float32', tensorData, [1, 3, INPUT_SIZE, INPUT_SIZE])
+
+    const outputs = await session.run({ [inputName]: inputTensor })
+    signal?.throwIfAborted()
+
+    const probs = softmax(outputs[outputName].data)
+    const matches = CLASSES.map((type, idx) => ({ type, confidence: probs[idx] }))
+    return parseReply({ matches })
+  } finally {
+    bitmap.close?.()
+  }
 }
 
 /** Checks a model reply, so a malformed one shows "scan failed" and not a wrong result. */
@@ -46,22 +187,4 @@ function parseMatch(match) {
     throw new Error('confidence must be a number from 0 to 1')
   }
   return { type, confidence }
-}
-
-// SAMPLE RESULTS. Every number here is made up, so the screens can be tried without a model.
-const SAMPLES = {
-  sedan: { sedan: 0.89, coupe: 0.08, hatchback: 0.03 },
-  suv: { suv: 0.74, hatchback: 0.19, van: 0.07 },
-  hatchback: { hatchback: 0.81, suv: 0.12, sedan: 0.07 },
-  pickup: { pickup: 0.92, suv: 0.06, van: 0.02 },
-  'low-confidence': { suv: 0.46, hatchback: 0.34, van: 0.2 },
-}
-
-async function sampleMatches(signal, sampleId) {
-  await new Promise((resolve) => setTimeout(resolve, 1400))
-  signal.throwIfAborted()
-  if (sampleId === 'scan-failed') throw new Error('Sample failure')
-  // Any other photo gets the SUV numbers. Nothing has looked at the photo.
-  const sample = SAMPLES[sampleId] ?? SAMPLES.suv
-  return Object.entries(sample).map(([type, confidence]) => ({ type, confidence }))
 }
