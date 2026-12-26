@@ -66,11 +66,11 @@ async function scanPhoto(photo, sampleId) {
   state.attempt = { photo, sampleId, status: 'scanning' }
   goTo('identify')
   try {
-    const matches = await classify(photo.blob, signal, sampleId)
+    const { matches, box } = await classify(photo.blob, signal)
     if (signal.aborted) return
     const createdAt = Date.now()
     const id = `${createdAt}-${Math.random().toString(36).slice(2)}`
-    const scan = { id, createdAt, photo, matches, isSample }
+    const scan = { id, createdAt, photo, matches, isSample, ...(box && { box }) }
     state.scans = [scan, ...(state.scans ?? [])]
     save([scan])
     finish(null, `scan-${id}`, 'Your scan is ready.')
