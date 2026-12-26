@@ -48,6 +48,8 @@ body {
   display: flex;
   flex-direction: column;
   min-height: 100dvh;
+  /* Keeps clear of the notch when a phone is turned sideways */
+  padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left);
   background: var(--canvas);
   color: var(--ink);
   font: 16px/1.5 var(--sans);
@@ -259,6 +261,7 @@ kbd {
 .top-nav a:last-child { border-radius: 20px 99px 99px 20px; }
 .top-buttons { display: flex; justify-content: flex-end; gap: 8px; }
 [data-page='identify'] .top-buttons [data-action='newScan'] {display: none;}
+body:not([data-page='identify']) .top-buttons .install-button { display: none; }
 
 .bottom-nav {
   position: fixed;
