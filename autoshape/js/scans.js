@@ -1,5 +1,7 @@
-// Saved scans: { id, createdAt, photo, matches, isSample, box?: { x, y, width, height }, correction?: { type, note } }
+// Saved scans: { id, createdAt, photo, matches, isSample, box?: { x, y, width, height },
+// vehicles?: [{ box, crop }, ...], selected?: number, correction?: { type, note } }
 // box is the corner-frame bounds as fractions of the photo (0 to 1), including FRAME_PADDING.
+// vehicles and selected are kept for photos with several vehicles, so another can be scanned later.
 
 import { BODY_TYPES, dayLabel, timeLabel } from './data.js'
 

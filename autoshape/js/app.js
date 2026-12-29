@@ -1,7 +1,7 @@
 // The app itself: what it remembers (state), what buttons do (actions) and what is on screen (render).
 // Actions change the state, then call render().
 
-import { classify, isSample } from './classifier.js'
+import { NoCarError, classify, detectVehicles, isSample, prepareModel } from './classifier.js'
 import { BODY_TYPES, filterBodyTypes, plural } from './data.js'
 import { install } from './install.js'
 import { fetchPhoto, readPhoto, releasePhotoUrl } from './photo.js'
@@ -22,12 +22,22 @@ const freshChoices = () => ({
   query: '',
   limit: PAGE_SIZE,
   stage: { frame: true, zoomed: false },
+  rescan: null,
 })
 
 const state = {
   scans: null, // null until the saved ones have loaded
   attempt: null, // a photo being scanned, or whose scan failed: { photo, sampleId, status }
+  model: 'loading', // 'loading', 'ready' or 'failed'
   ...freshChoices(),
+}
+
+const isModelReady = () => state.model === 'ready'
+
+function showModelNotReady() {
+  showToast(state.model === 'failed'
+    ? "The scanner couldn't load. Check your connection and tap Retry."
+    : 'The scanner is still loading. Try again in a moment.')
 }
 
 // ---------- Pages ----------
@@ -50,38 +60,110 @@ const currentScan = () => findScan(currentRoute().id)
 // ---------- Scanning ----------
 
 let running // AbortController of the scan in progress
+let pickTimer // waits for the frame animation before scanning the chosen vehicle
+const FRAME_ANIMATION_MS = 280
+
+function failureReason(error) {
+  return error instanceof NoCarError ? 'no-car' : 'connection'
+}
+
+function finishAttempt(photo, sampleId, status, page, message, reason = 'connection') {
+  state.attempt = status && { photo, sampleId, status, reason }
+  // Don't pull people away from a page they opened while waiting.
+  if (currentRoute().page === 'identify') return goTo(page)
+  showToast(message, 'View', () => goTo(page))
+  render()
+}
 
 async function scanPhoto(photo, sampleId) {
+  if (!isModelReady()) return showModelNotReady()
+  stopRescan()
+  clearTimeout(pickTimer)
+  pickTimer = null
   running?.abort()
   const { signal } = (running = new AbortController())
-  const finish = (status, page, message) => {
-    state.attempt = status && { photo, sampleId, status }
-    // Don't pull people away from a page they opened while waiting.
-    if (currentRoute().page === 'identify') return goTo(page)
-    showToast(message, 'View', () => goTo(page))
-    render()
-  }
 
   hideToast()
   state.attempt = { photo, sampleId, status: 'scanning' }
   goTo('identify')
   try {
-    const { matches, box } = await classify(photo.blob, signal)
+    const vehicles = await detectVehicles(photo.blob, signal)
     if (signal.aborted) return
-    const createdAt = Date.now()
-    const id = `${createdAt}-${Math.random().toString(36).slice(2)}`
-    const scan = { id, createdAt, photo, matches, isSample, ...(box && { box }) }
-    state.scans = [scan, ...(state.scans ?? [])]
-    save([scan])
-    finish(null, `scan-${id}`, 'Your scan is ready.')
+    if (vehicles.length > 1) {
+      state.attempt = { photo, sampleId, status: 'choosing', vehicles, active: 0 }
+      render()
+      return
+    }
+    await scanVehicle(photo, sampleId, vehicles, 0, signal)
   } catch (error) {
     if (signal.aborted) return
     console.error('Scan failed', error)
-    finish('failed', 'identify', 'The scan failed.')
+    finishAttempt(photo, sampleId, 'failed', 'identify', 'The scan failed.', failureReason(error))
+  }
+}
+
+async function scanVehicle(photo, sampleId, vehicles, index, signal) {
+  const vehicle = vehicles[index]
+  state.attempt = { photo, sampleId, status: 'scanning', vehicle }
+  render()
+  try {
+    const { matches, box } = await classify(photo.blob, signal, vehicle)
+    if (signal.aborted) return
+    const createdAt = Date.now()
+    const id = `${createdAt}-${Math.random().toString(36).slice(2)}`
+    const scan = {
+      id, createdAt, photo, matches, isSample,
+      ...(box && { box }),
+      ...(vehicles.length > 1 && { vehicles, selected: index }),
+    }
+    state.scans = [scan, ...(state.scans ?? [])]
+    save([scan])
+    finishAttempt(photo, sampleId, null, `scan-${id}`, 'Your scan is ready.')
+  } catch (error) {
+    if (signal.aborted) return
+    console.error('Scan failed', error)
+    finishAttempt(photo, sampleId, 'failed', 'identify', 'The scan failed.', failureReason(error))
+  }
+}
+
+let rescanTimer
+let rescanController
+
+function stopRescan() {
+  clearTimeout(rescanTimer)
+  rescanTimer = null
+  rescanController?.abort()
+  rescanController = null
+  state.rescan = null
+}
+
+async function startRescan(scan, index, vehicle) {
+  rescanController?.abort()
+  const { signal } = (rescanController = new AbortController())
+  state.rescan = { scanId: scan.id, index, vehicle, status: 'scanning' }
+  render()
+  try {
+    const { matches, box } = await classify(scan.photo.blob, signal, vehicle)
+    if (signal.aborted) return
+    const updated = { ...scan, matches, ...(box && { box }), selected: index }
+    delete updated.correction
+    state.scans = state.scans.map((s) => (s.id === scan.id ? updated : s))
+    rescanController = null
+    state.rescan = null
+    save([updated])
+    render()
+  } catch (error) {
+    if (signal.aborted) return
+    console.error('Scan failed', error)
+    rescanController = null
+    state.rescan = null
+    render()
+    showToast("We couldn't scan that vehicle. Try tapping it again.")
   }
 }
 
 async function scanFile(file, sampleId) {
+  if (!isModelReady()) return showModelNotReady()
   let photo
   try {
     photo = await readPhoto(file)
@@ -226,7 +308,70 @@ const actions = {
     }
   },
   retry: () => scanPhoto(state.attempt.photo, state.attempt.sampleId),
+  pickVehicle({ index }) {
+    const attempt = state.attempt
+    if (attempt?.status !== 'choosing' || !running || running.signal.aborted) return
+    const selected = Number(index)
+    const vehicle = attempt.vehicles[selected]
+    if (!vehicle) return
+
+    clearTimeout(pickTimer)
+    const moved = selected !== attempt.active
+    attempt.active = selected
+    const frame = $('.stage.choosing .aiming-frame')
+    if (frame && moved) frame.style.inset = views.insetOf(vehicle.box)
+    for (const button of $$('.vehicle-hit')) {
+      button.classList.toggle('active', button.dataset.index === String(selected))
+    }
+
+    const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches
+    const delay = moved && !reducedMotion ? FRAME_ANIMATION_MS : 0
+    pickTimer = setTimeout(() => {
+      pickTimer = null
+      if (running?.signal.aborted || state.attempt !== attempt) return
+      scanVehicle(attempt.photo, attempt.sampleId, attempt.vehicles, selected, running.signal)
+    }, delay)
+  },
+  rescanVehicle({ index }) {
+    if (!isModelReady()) return showModelNotReady()
+    const scan = currentRoute().page === 'scan' ? currentScan() : null
+    if (!scan?.vehicles?.length || state.rescan) return
+    const selected = Number(index)
+    const vehicle = scan.vehicles[selected]
+    if (!vehicle || selected === (scan.selected ?? 0)) return
+
+    clearTimeout(rescanTimer)
+    let frame = $('.stage .aiming-frame')
+    if (!frame) {
+      state.stage.frame = true
+      render()
+      frame = $('.stage .aiming-frame')
+    }
+    for (const button of $$('.vehicle-hit')) {
+      button.classList.toggle('active', button.dataset.index === String(selected))
+    }
+
+    const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches
+    if (frame) {
+      if (!reducedMotion) void frame.offsetWidth // animate from the old vehicle
+      frame.style.inset = views.insetOf(vehicle.box)
+    }
+    const delay = frame && !reducedMotion ? FRAME_ANIMATION_MS : 0
+    rescanTimer = setTimeout(() => {
+      rescanTimer = null
+      const latest = currentRoute().page === 'scan' ? currentScan() : null
+      if (latest?.id !== scan.id) return
+      startRescan(latest, selected, vehicle)
+    }, delay)
+  },
+  cancelRescan() {
+    stopRescan()
+    render()
+  },
   newScan() {
+    stopRescan()
+    clearTimeout(pickTimer)
+    pickTimer = null
     running?.abort()
     state.attempt = null
     goTo('identify')
@@ -235,6 +380,9 @@ const actions = {
   install() {
     const steps = install()
     if (steps) showToast(steps)
+  },
+  loadModel() {
+    loadModel()
   },
 
   // Result screen
@@ -323,6 +471,7 @@ function render() {
   const isNewScreen = screen !== lastScreen
   if (isNewScreen) {
     lastScreen = screen
+    stopRescan()
     Object.assign(state, freshChoices())
     $('#search').value = ''
     $$('dialog[open]:not(#link-dialog)').forEach((dialog) => dialog.close())
@@ -350,6 +499,7 @@ function render() {
   if (page === 'guide') renderGuide()
   if (page === 'history') renderHistory(scans)
   renderRecent(scans, page, id)
+  renderModel()
 
   if (isNewScreen) {
     $('#view').firstElementChild?.classList.add('enter')
@@ -361,11 +511,15 @@ function render() {
 function viewHtml(page, id) {
   if (page === 'scan') {
     const scan = findScan(id)
-    return scan ? views.resultView(scan, state.stage) : views.missingView()
+    if (!scan) return views.missingView()
+    const rescan = state.rescan?.scanId === id ? state.rescan : null
+    return views.resultView(scan, state.stage, rescan)
   }
   if (page !== 'identify' || !state.attempt) return ''
-  const { status, photo } = state.attempt
-  return status === 'scanning' ? views.scanningView(photo) : views.failedView(photo)
+  const { status, photo, vehicles, active, vehicle, reason } = state.attempt
+  if (status === 'choosing') return views.choosingView(photo, vehicles, active)
+  if (status === 'scanning') return views.scanningView(photo, vehicle?.box)
+  return views.failedView(photo, reason)
 }
 
 function renderGuide() {
@@ -407,6 +561,55 @@ function renderRecent(scans, page, id) {
   setHtml($('#filmstrip-list'), strip.map((scan) => `<li>${views.scanLink(scan, id)}</li>`).join(''))
 }
 
+let modelLoad = null
+const lockedControls = new Set()
+const SCAN_ACTIONS = new Set(['upload', 'camera', 'sample', 'openLink', 'paste', 'pickVehicle', 'rescanVehicle'])
+
+function loadModel() {
+  if (modelLoad) return modelLoad
+  state.model = 'loading'
+  render()
+  modelLoad = prepareModel()
+    .then(() => {
+      modelLoad = null
+      state.model = 'ready'
+      render()
+    })
+    .catch((error) => {
+      console.error('Model failed to load', error)
+      modelLoad = null
+      state.model = 'failed'
+      render()
+    })
+  return modelLoad
+}
+
+/** Shows the loading banner and blocks every way to start a scan until the model is ready. */
+function renderModel() {
+  const banner = views.modelBanner(state.model)
+  const element = $('#model-banner')
+  element.hidden = !banner
+  setHtml(element, banner)
+
+  const ready = isModelReady()
+  if (ready) {
+    for (const control of lockedControls) control.disabled = false
+    lockedControls.clear()
+    return
+  }
+  const controls = [
+    ...$$('[data-action]'),
+    ...$$('.link-form input, .link-form button, .photo-input'),
+  ].filter((control) => SCAN_ACTIONS.has(control.dataset.action) ||
+    control.matches('.link-form input, .link-form button, .photo-input'))
+  for (const control of controls) {
+    if (!control.disabled) {
+      control.disabled = true
+      lockedControls.add(control)
+    }
+  }
+}
+
 const shownHtml = new WeakMap()
 
 /** Replaces the contents only if they changed, and keeps the keyboard focus on the same button. */
@@ -444,6 +647,7 @@ for (const form of $$('.link-form')) {
   form.addEventListener('input', () => setLinkStatus(form, 'idle'))
   form.addEventListener('submit', async (event) => {
     event.preventDefault()
+    if (!isModelReady()) return showModelNotReady()
     const link = form.elements.link.value
     if (!link.trim()) return
     setLinkStatus(form, 'loading')
@@ -497,8 +701,12 @@ const isBusy = (target) => $('dialog[open]') !== null || target.matches?.('input
 
 addEventListener('keydown', (event) => {
   if (isBusy(event.target) || event.ctrlKey || event.metaKey || event.altKey) return
-  if (state.attempt?.status === 'scanning') {
+  if (state.attempt?.status === 'scanning' || state.attempt?.status === 'choosing') {
     if (event.key === 'Escape') actions.newScan()
+    return
+  }
+  if (state.rescan?.status === 'scanning') {
+    if (event.key === 'Escape') actions.cancelRescan()
     return
   }
   // The arrow keys step through the scans.
@@ -530,7 +738,7 @@ const showDropOverlay = (show) => { $('#drop-overlay').hidden = !show }
 addEventListener('dragover', (event) => {
   if (!event.dataTransfer.types.includes('Files')) return
   event.preventDefault()
-  showDropOverlay(true)
+  showDropOverlay(isModelReady())
 })
 addEventListener('dragleave', (event) => {
   if (!event.relatedTarget) showDropOverlay(false)
@@ -540,6 +748,7 @@ addEventListener('drop', (event) => {
   const [file] = event.dataTransfer.files
   if (!file) return
   event.preventDefault()
+  if (!isModelReady()) return showModelNotReady()
   scanFile(file)
 })
 
@@ -552,6 +761,7 @@ $$('.filters').forEach((el) => { el.innerHTML = views.guideFilters() })
 $('#correct-types').innerHTML = views.typeChoices()
 $('#preview-note').hidden = !isSample
 render()
+loadModel()
 
 // Merged, because a scan can finish before the saved ones have loaded.
 const saved = await loadScans().catch(() => [])
