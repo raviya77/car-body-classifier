@@ -1,7 +1,7 @@
 // The app itself: what it remembers (state), what buttons do (actions) and what is on screen (render).
 // Actions change the state, then call render().
 
-import { NoCarError, classify, detectVehicles, isSample, prepareModel } from './classifier.js'
+import { NoCarError, WHOLE_PHOTO, classify, detectVehicles, isSample, prepareModel } from './classifier.js'
 import { BODY_TYPES, filterBodyTypes, plural } from './data.js'
 import { install } from './install.js'
 import { fetchPhoto, readPhoto, releasePhotoUrl } from './photo.js'
@@ -94,7 +94,7 @@ async function scanPhoto(photo, sampleId) {
       render()
       return
     }
-    await scanVehicle(photo, sampleId, vehicles, 0, signal)
+    await scanTarget(photo, sampleId, vehicles[0], signal, { vehicles, index: 0 })
   } catch (error) {
     if (signal.aborted) return
     console.error('Scan failed', error)
@@ -102,19 +102,28 @@ async function scanPhoto(photo, sampleId) {
   }
 }
 
-async function scanVehicle(photo, sampleId, vehicles, index, signal) {
-  const vehicle = vehicles[index]
-  state.attempt = { photo, sampleId, status: 'scanning', vehicle }
+async function scanWholePhoto(photo, sampleId) {
+  stopRescan()
+  clearTimeout(pickTimer)
+  pickTimer = null
+  running?.abort()
+  const { signal } = (running = new AbortController())
+  hideToast()
+  await scanTarget(photo, sampleId, WHOLE_PHOTO, signal)
+}
+
+async function scanTarget(photo, sampleId, target, signal, { vehicles, index } = {}) {
+  state.attempt = { photo, sampleId, status: 'scanning', vehicle: target.box ? target : null }
   render()
   try {
-    const { matches, box } = await classify(photo.blob, signal, vehicle)
+    const { matches, box } = await classify(photo.blob, signal, target)
     if (signal.aborted) return
     const createdAt = Date.now()
     const id = `${createdAt}-${Math.random().toString(36).slice(2)}`
     const scan = {
       id, createdAt, photo, matches, isSample,
       ...(box && { box }),
-      ...(vehicles.length > 1 && { vehicles, selected: index }),
+      ...(vehicles?.length > 1 && { vehicles, selected: index }),
     }
     state.scans = [scan, ...(state.scans ?? [])]
     save([scan])
@@ -308,6 +317,11 @@ const actions = {
     }
   },
   retry: () => scanPhoto(state.attempt.photo, state.attempt.sampleId),
+  scanAnyway() {
+    const attempt = state.attempt
+    if (attempt?.status !== 'failed' || attempt.reason !== 'no-car' || !isModelReady()) return
+    scanWholePhoto(attempt.photo, attempt.sampleId)
+  },
   pickVehicle({ index }) {
     const attempt = state.attempt
     if (attempt?.status !== 'choosing' || !running || running.signal.aborted) return
@@ -329,7 +343,10 @@ const actions = {
     pickTimer = setTimeout(() => {
       pickTimer = null
       if (running?.signal.aborted || state.attempt !== attempt) return
-      scanVehicle(attempt.photo, attempt.sampleId, attempt.vehicles, selected, running.signal)
+      scanTarget(attempt.photo, attempt.sampleId, attempt.vehicles[selected], running.signal, {
+        vehicles: attempt.vehicles,
+        index: selected,
+      })
     }, delay)
   },
   rescanVehicle({ index }) {

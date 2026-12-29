@@ -156,6 +156,7 @@ describe('failed scan messages', () => {
     assert.match(html, /Please upload a clear photo of a vehicle\./)
     assert.doesNotMatch(html, /internet connection/)
     assert.doesNotMatch(html, /data-action="retry"/)
+    assert.match(html, /data-action="scanAnyway"/)
   })
   it('offers a retry for connection or scanner failures', () => {
     const html = failedView(photo, 'connection')
