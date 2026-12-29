@@ -43,8 +43,12 @@ self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim(
 
 self.addEventListener('fetch', (event) => {
   const { request } = event
-  // Photos sent to the model and pictures from other sites go straight to the network.
-  if (request.method !== 'GET' || new URL(request.url).origin !== location.origin) return
+  // Photos sent to the model, range requests, and pictures from other sites go straight to the network.
+  if (
+    request.method !== 'GET' ||
+    new URL(request.url).origin !== location.origin ||
+    request.headers.has('range')
+  ) return
 
   const fresh = fetchAndSave(request)
   event.waitUntil(fresh.catch(() => {}))
@@ -53,7 +57,7 @@ self.addEventListener('fetch', (event) => {
 
 async function fetchAndSave(request) {
   const response = await fetch(request, { cache: 'no-cache' }) // always ask the server for changes
-  if (response.ok) {
+  if (response.status === 200 && response.type === 'basic') {
     const copy = response.clone()
     const cache = await caches.open(CACHE)
     await cache.put(request, copy).catch(() => {}) // a full disk shouldn't break the page
