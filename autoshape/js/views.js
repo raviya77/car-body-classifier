@@ -255,8 +255,7 @@ export const failedView = (photo, reason = 'connection') => reason === 'no-car'
     title: 'No car detected in this photo.',
     text: 'Please upload a clear photo of a vehicle.',
     buttons: `
-      <button class="button white" data-action="scanAnyway">Scan whole photo anyway</button>
-      <button class="button" data-action="newScan">Try another photo</button>
+      <button class="button white" data-action="newScan">Try another photo</button>
       <a class="button quiet" href="#guide">Use the Body Guide</a>`,
   })
   : problemView({
