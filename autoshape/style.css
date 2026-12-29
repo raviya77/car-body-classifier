@@ -64,6 +64,7 @@ img { display: block; max-width: 100%; object-fit: cover; }
 strong { color: var(--ink); font-weight: 600; }
 button, input { font: inherit; color: inherit; letter-spacing: inherit; background: none; border: 0; }
 button:not(:disabled) { cursor: pointer; }
+button:disabled, input:disabled, .link-pill:has(input:disabled) { opacity: 0.45; }
 a, button, label { transition: 120ms ease-out; transition-property: color, background-color, border-color, opacity; }
 input { min-width: 0; outline: none; }
 input::placeholder { color: var(--muted); }
@@ -375,6 +376,35 @@ main {
   .card-grid { grid-template-columns: repeat(4, 1fr); }
 }
 
+/* ---------- Model loading banner ---------- */
+
+.model-banner {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  gap: 8px 12px;
+  padding: 10px 16px;
+  background: var(--tile);
+  border-bottom: 1px solid var(--edge);
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 20px;
+  text-align: center;
+}
+.model-banner strong { font-weight: 600; }
+.model-banner .button { flex-shrink: 0; }
+.spinner {
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  border: 2px solid var(--edge);
+  border-top-color: var(--ink);
+  border-radius: 50%;
+  animation: spin 800ms linear infinite;
+}
+@keyframes spin { to { transform: rotate(1turn); } }
+
 /* ---------- Start screen ---------- */
 
 #start-screen { gap: 24px; max-width: 938px; padding-top: 20px; }
@@ -504,7 +534,23 @@ main {
 .stage.zoomed .stage-photo { width: var(--zoom-width); }
 .stage.scanning img { opacity: 0.4; filter: grayscale(35%); }
 
-.aiming-frame { position: absolute; inset: 7%; pointer-events: none; }
+.vehicle-hit {
+  position: absolute;
+  z-index: 1;
+  background: transparent;
+  border: 1px dashed rgb(255 255 255 / 0.35);
+  border-radius: 14px;
+  transition: border-color 160ms ease-out, background-color 160ms ease-out;
+}
+.vehicle-hit:hover, .vehicle-hit:focus-visible { border-color: var(--ink); background: rgb(255 255 255 / 0.06); }
+.vehicle-hit:focus-visible { outline-offset: -2px; }
+.vehicle-hit.active { border-color: transparent; }
+.aiming-frame { position: absolute; z-index: 2; inset: 7%; pointer-events: none; transition: inset 280ms cubic-bezier(0.2, 0, 0, 1); }
+.scanning-label { z-index: 3; }
+
+.choice-card { display: flex; flex-direction: column; gap: 12px; padding: 24px; }
+.choice-card h1 { font-weight: 700; }
+.choice-card .button { align-self: flex-start; margin-top: 8px; }
 .aiming-frame i { position: absolute; width: 16px; height: 16px; border: 0 solid var(--ink); }
 .aiming-frame.dashed i { border-style: dashed; }
 .aiming-frame i:nth-child(1) { top: 0; left: 0; border-width: 2px 0 0 2px; }
@@ -541,6 +587,7 @@ main {
   bottom: 16px;
   left: 50%;
   translate: -50%;
+  z-index: 3;
   display: flex;
   align-items: center;
   gap: 4px;
