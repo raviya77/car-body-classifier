@@ -21,6 +21,8 @@ const STD = [0.229, 0.224, 0.225]
 // Matches crop_to_car() in app.py
 const VEHICLE_CLASSES = new Set(['car', 'truck', 'bus'])
 const MIN_DET_SCORE = 0.5
+/** Second chance when the detector is unsure but no confident vehicle was found. */
+const FALLBACK_DET_SCORE = 0.25
 /** Extra space around the detected vehicle used as input to the classifier. */
 const CROP_MARGIN = 0.05
 /** Extra space around the detected vehicle for the on-photo corner frame. */
@@ -99,6 +101,9 @@ export async function prepareModel() {
   await Promise.all([getSession(), getDetector()])
 }
 
+/** Classify the whole photo when vehicle detection misses, instead of rejecting it. */
+export const WHOLE_PHOTO = Object.freeze({ box: null, crop: null })
+
 /** Converts a pixel bbox plus padding into bounds that stay inside the image (0 to 1). */
 function paddedBox([bx, by, bw, bh], padding, width, height) {
   const x1 = Math.max(0, bx - bw * padding)
@@ -135,13 +140,14 @@ async function findVehiclesInBitmap(bitmap) {
   const detector = await getDetector()
   const predictions = await detector.detect(bitmap)
 
-  const vehicles = predictions
-    .filter((p) => p.score >= MIN_DET_SCORE && VEHICLE_CLASSES.has(p.class))
+  const vehiclesAt = (minScore) => predictions
+    .filter((p) => p.score >= minScore && VEHICLE_CLASSES.has(p.class))
     .sort((a, b) => b.bbox[2] * b.bbox[3] - a.bbox[2] * a.bbox[3])
-    .map((p) => makeVehicle(p.bbox, bitmap.width, bitmap.height))
 
-  if (!vehicles.length) throw new NoCarError()
-  return vehicles
+  const found = vehiclesAt(MIN_DET_SCORE)
+  const candidates = found.length ? found : vehiclesAt(FALLBACK_DET_SCORE)
+  if (!candidates.length) throw new NoCarError()
+  return candidates.map((p) => makeVehicle(p.bbox, bitmap.width, bitmap.height))
 }
 
 /** Converts the cropped vehicle region into a normalized [1, 3, 224, 224] Float32Array (CHW). */
@@ -225,7 +231,8 @@ export async function classify(photo, signal, vehicle = null) {
 }
 
 async function classifyWithSession(session, bitmap, crop, box, signal) {
-  const tensorData = preprocessCrop(bitmap, crop)
+  const target = crop ?? { x: 0, y: 0, width: bitmap.width, height: bitmap.height }
+  const tensorData = preprocessCrop(bitmap, target)
   const inputName = session.inputNames[0]
   const outputName = session.outputNames[0]
   const inputTensor = new window.ort.Tensor('float32', tensorData, [1, 3, INPUT_SIZE, INPUT_SIZE])
